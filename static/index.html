@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedestrian Safety Dashboard</title>
+<style>
+  :root { --bg:#0f1419; --card:#1a2129; --line:#2b3540; --text:#e6edf3; --muted:#8b98a5;
+          --safe:#22c55e; --caution:#f5b800; --high:#ef4444; --accent:#3b82f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px;
+           padding:14px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);
+       margin:0 0 12px; }
+  main { display:grid; grid-template-columns:minmax(0,2fr) minmax(280px,1fr); gap:16px;
+         padding:16px 20px; max-width:1400px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .col { display:flex; flex-direction:column; gap:16px; min-width:0; }
+  .video { position:relative; background:#000; border-radius:8px; overflow:hidden;
+           aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; }
+  .video img { width:100%; height:100%; object-fit:contain; display:none; }
+  .video .ph { position:absolute; color:var(--muted); text-align:center; padding:20px; }
+  .banner { margin-top:12px; padding:14px; border-radius:8px; text-align:center;
+            font-weight:700; font-size:20px; letter-spacing:.04em; background:#1f3a2a;
+            color:var(--safe); }
+  .banner.l1 { background:#473a0a; color:var(--caution); }
+  .banner.l2 { background:var(--high); color:#fff; animation:blink .5s infinite alternate; }
+  @keyframes blink { to { opacity:.55; } }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .stat { background:var(--bg); border-radius:8px; padding:10px; text-align:center; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  select, input[type=text], input[type=file] { width:100%; padding:8px; border-radius:6px;
+        border:1px solid var(--line); background:var(--bg); color:var(--text); font:inherit; }
+  input[type=range] { width:100%; }
+  .row { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  button { padding:8px 14px; border-radius:6px; border:1px solid var(--line);
+           background:var(--bg); color:var(--text); font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { background:var(--high); border-color:var(--high); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .val { float:right; color:var(--text); }
+  .msg { margin-top:10px; font-size:13px; color:var(--high); min-height:18px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%;
+         background:var(--muted); margin-right:6px; }
+  .dot.on { background:var(--safe); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  .pill { padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; }
+  .pill.c { background:#473a0a; color:var(--caution); }
+  .pill.h { background:#4a1717; color:#ff8a8a; }
+  .scroll { max-height:260px; overflow:auto; }
+  a { color:var(--accent); }
+  .note { color:var(--muted); font-size:12px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Predictive Collision Risk &amp; Pedestrian Safety</h1>
+  <div><span class="dot" id="runDot"></span><span id="runText">Stopped</span> &nbsp;·&nbsp; <span id="cloudText" style="color:var(--muted)"></span></div>
+</header>
+
+<main>
+  <div class="col">
+    <div class="card">
+      <h2>Live camera</h2>
+      <div class="video">
+        <img id="video" alt="Live analysis">
+        <div class="ph" id="ph">Choose a source on the right and press Start.</div>
+      </div>
+      <div class="banner" id="banner">SAFE</div>
+      <div class="note">Simulated roadside display: the message below is what the
+        electronic sign would show.</div>
+      <div id="sign" style="margin-top:8px;font-weight:700;text-align:center;min-height:24px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Event log <a href="/events.csv" style="float:right;text-transform:none">Download CSV</a></h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Location</th><th>Level</th><th>Objects</th>
+            <th>TTC</th><th>Photo</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card">
+      <h2>Live status</h2>
+      <div class="stats">
+        <div class="stat"><b id="fps">0</b><span>FPS</span></div>
+        <div class="stat"><b id="peds">0</b><span>Pedestrians</span></div>
+        <div class="stat"><b id="vehs">0</b><span>Vehicles</span></div>
+        <div class="stat"><b id="ttc">–</b><span>TTC (s)</span></div>
+      </div>
+      <div class="stats" style="margin-top:10px;grid-template-columns:1fr 1fr">
+        <div class="stat"><b id="cautions" style="color:var(--caution)">0</b><span>Caution events</span></div>
+        <div class="stat"><b id="highs" style="color:var(--high)">0</b><span>High-risk events</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Source</h2>
+      <label for="srcType">Input</label>
+      <select id="srcType">
+        <option value="cam">Webcam</option>
+        <option value="browser">This browser’s camera</option>
+        <option value="file">Video file (upload)</option>
+        <option value="custom">Other camera number / IP stream / path</option>
+      </select>
+      <div id="fileBox" style="display:none"><label>Video file</label>
+        <input type="file" id="file" accept="video/*"></div>
+      <div id="customBox" style="display:none"><label>Camera number, URL or path</label>
+        <input type="text" id="custom" placeholder="1  or  rtsp://...  or  C:\videos\road.mp4"></div>
+      <label><input type="checkbox" id="loop" checked> Repeat video files</label>
+      <label><input type="checkbox" id="sound"> Sound alert in browser on high risk</label>
+      <div class="row">
+        <button class="primary" id="startBtn">Start</button>
+        <button class="danger" id="stopBtn">Stop</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Sensitivity</h2>
+      <label>Location name</label>
+      <input type="text" id="location" maxlength="40">
+      <label>Caution distance <span class="val" id="vCaution"></span></label>
+      <input type="range" id="caution" min="5" max="40" step="1">
+      <label>High-risk distance <span class="val" id="vDanger"></span></label>
+      <input type="range" id="danger" min="2" max="20" step="1">
+      <label>High-risk warning time <span class="val" id="vTtc"></span></label>
+      <input type="range" id="ttcSet" min="1" max="5" step="0.5">
+      <label>"Close together" range <span class="val" id="vReach"></span></label>
+      <input type="range" id="reach" min="0.2" max="1.5" step="0.1">
+      <label>Detection size (smaller = faster) <span class="val" id="vSize"></span></label>
+      <input type="range" id="imgsz" min="256" max="640" step="32">
+      <div class="note">Distances are a percentage of the picture width.</div>
+    </div>
+
+    <div class="card">
+      <h2>ESP32 warning hardware</h2>
+      <label>Serial port</label>
+      <select id="port"></select>
+      <div class="row">
+        <button id="refreshPorts">Refresh</button>
+        <button class="primary" id="connectBtn">Connect</button>
+        <button id="disconnectBtn">Disconnect</button>
+      </div>
+      <div class="row">
+        <button id="t0">Test safe</button><button id="t1">Test caution</button>
+        <button id="t2">Test high</button>
+      </div>
+      <div style="margin-top:10px"><span class="dot" id="serDot"></span><span id="serText">Not connected</span></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = ["SAFE", "CAUTION", "HIGH RISK"];
+const SIGNS = ["", "CAUTION – PEDESTRIAN AREA", "SLOW DOWN – PEDESTRIAN CROSSING"];
+let videoOn = false, lastLevel = 0, settingsLoaded = false;
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)});
+  return res.json();
+}
+
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(); osc.frequency.value = 880;
+    osc.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.4);
+  } catch (e) {}
+}
+
+function showSettings(cfg) {
+  $("location").value = cfg.location;
+  $("caution").value = Math.round(cfg.caution_dist * 100);
+  $("danger").value = Math.round(cfg.danger_dist * 100);
+  $("ttcSet").value = cfg.high_ttc;
+  $("reach").value = cfg.reach;
+  $("imgsz").value = cfg.imgsz;
+  labels();
+}
+function labels() {
+  $("vCaution").textContent = $("caution").value + "%";
+  $("vDanger").textContent = $("danger").value + "%";
+  $("vTtc").textContent = $("ttcSet").value + " s";
+  $("vReach").textContent = "×" + $("reach").value;
+  $("vSize").textContent = $("imgsz").value + " px";
+}
+async function sendSettings() {
+  labels();
+  const ttc = parseFloat($("ttcSet").value);
+  await api("/api/settings", {
+    location: $("location").value,
+    caution_dist: $("caution").value / 100, danger_dist: $("danger").value / 100,
+    high_ttc: ttc, caution_ttc: ttc * 2,
+    reach: parseFloat($("reach").value), imgsz: parseInt($("imgsz").value)});
+}
+["caution","danger","ttcSet","reach","imgsz"].forEach(id => {
+  $(id).addEventListener("input", labels);
+  $(id).addEventListener("change", sendSettings);
+});
+$("location").addEventListener("change", sendSettings);
+
+async function poll() {
+  let s;
+  try { s = await api("/api/status"); } catch (e) { return; }
+  if (!settingsLoaded) { showSettings(s.cfg); settingsLoaded = true; }
+
+  const level = s.level;
+  $("banner").textContent = s.loading ? "Loading AI model…" : NAMES[level];
+  $("banner").className = "banner" + (level && !s.loading ? " l" + level : "");
+  $("sign").textContent = SIGNS[level];
+  $("sign").style.color = level == 2 ? "var(--high)" : "var(--caution)";
+  if (level == 2 && lastLevel != 2 && $("sound").checked) beep();
+  lastLevel = level;
+
+  $("fps").textContent = s.fps.toFixed(0);
+  $("peds").textContent = s.peds;
+  $("vehs").textContent = s.vehicles;
+  $("ttc").textContent = s.ttc == null ? "–" : s.ttc.toFixed(1);
+  $("cautions").textContent = s.caution_count;
+  $("highs").textContent = s.high_count;
+
+  $("runDot").className = "dot" + (s.running ? " on" : "");
+  $("runText").textContent = s.running ? "Running" : "Stopped";
+  $("startBtn").disabled = s.running;
+  $("stopBtn").disabled = !s.running;
+  if (s.error) $("msg").textContent = s.error;
+
+  if (s.running && !videoOn) {
+    $("video").src = "/video?" + Date.now();
+    $("video").style.display = "block"; $("ph").style.display = "none"; videoOn = true;
+  }
+  if (!s.running) { videoOn = false; if (camRun) stopBrowserCamera(); }
+
+  $("cloudText").textContent = s.cloud ? "Cloud: " + s.cloud : "";
+  $("serDot").className = "dot" + (s.serial ? " on" : "");
+  $("serText").textContent = s.serial ? "Connected: " + s.serial : "Not connected";
+}
+
+function cell(row, text) { const td = document.createElement("td"); td.textContent = text; row.appendChild(td); return td; }
+async function loadEvents() {
+  let events;
+  try { events = await api("/api/events"); } catch (e) { return; }
+  const body = $("events"); body.innerHTML = "";
+  for (const e of events) {
+    const tr = document.createElement("tr");
+    cell(tr, e.time.slice(11)); cell(tr, e.location);
+    const lv = cell(tr, ""); const p = document.createElement("span");
+    p.className = "pill " + (e.level == "HIGH RISK" ? "h" : "c"); p.textContent = e.level;
+    lv.appendChild(p);
+    cell(tr, e.objects); cell(tr, e.ttc == null ? "–" : e.ttc + " s");
+    const ph = cell(tr, ""); const a = document.createElement("a");
+    a.href = "/snapshots/" + e.snapshot; a.target = "_blank"; a.textContent = "view"; ph.appendChild(a);
+    body.appendChild(tr);
+  }
+  if (!events.length) { const tr = document.createElement("tr"); const td = cell(tr, "No events yet."); td.colSpan = 6; body.appendChild(tr); }
+}
+
+$("srcType").addEventListener("change", () => {
+  $("fileBox").style.display = $("srcType").value == "file" ? "block" : "none";
+  $("customBox").style.display = $("srcType").value == "custom" ? "block" : "none";
+});
+$("startBtn").addEventListener("click", async () => {
+  $("msg").textContent = "";
+  let source = "0";
+  const type = $("srcType").value;
+  if (type == "file") {
+    const f = $("file").files[0];
+    if (!f) { $("msg").textContent = "Choose a video file first."; return; }
+    $("msg").style.color = "var(--muted)"; $("msg").textContent = "Uploading video…";
+    const data = new FormData(); data.append("file", f);
+    const res = await (await fetch("/api/upload", {method: "POST", body: data})).json();
+    if (!res.ok) { $("msg").textContent = res.error; return; }
+    source = res.path; $("msg").textContent = ""; $("msg").style.color = "";
+  } else if (type == "browser") {
+    source = "browser";
+  } else if (type == "custom") {
+    source = $("custom").value.trim();
+    if (!source) { $("msg").textContent = "Enter a camera number, URL or path."; return; }
+  }
+  await sendSettings();
+  const res = await api("/api/start", {source, loop: $("loop").checked});
+  if (!res.ok) { $("msg").textContent = res.error; return; }
+  if (type == "browser") {
+    startBrowserCamera().catch(err => {
+      $("msg").textContent = "Camera blocked. Open this page as http://127.0.0.1:5000 and allow the camera.";
+      api("/api/stop", {});
+    });
+  }
+});
+$("stopBtn").addEventListener("click", () => { stopBrowserCamera(); api("/api/stop", {}); });
+
+let camStream = null, camRun = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function stopBrowserCamera() {
+  camRun = false;
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null;
+}
+async function startBrowserCamera() {
+  camStream = await navigator.mediaDevices.getUserMedia(
+    {video: {width: {ideal: 640}, height: {ideal: 480}}, audio: false});
+  const v = document.createElement("video");
+  v.srcObject = camStream; v.muted = true; v.playsInline = true;
+  await v.play();
+  const c = document.createElement("canvas");
+  c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth) || 480;
+  const g = c.getContext("2d");
+  camRun = true;
+  while (camRun) {
+    g.drawImage(v, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.7));
+    try {
+      const res = await (await fetch("/api/browser_frame", {method: "POST",
+        headers: {"Content-Type": "image/jpeg"}, body: blob})).json();
+      if (!res.ok) await sleep(150);
+    } catch (e) { await sleep(500); }
+  }
+}
+
+async function loadPorts() {
+  const ports = await api("/api/ports");
+  $("port").innerHTML = "";
+  for (const p of ports) { const o = document.createElement("option"); o.textContent = p; $("port").appendChild(o); }
+  if (!ports.length) { const o = document.createElement("option"); o.textContent = "No ports found"; $("port").appendChild(o); }
+}
+$("refreshPorts").addEventListener("click", loadPorts);
+$("connectBtn").addEventListener("click", async () => {
+  const res = await api("/api/serial", {port: $("port").value});
+  $("msg").textContent = res.ok ? "" : "ESP32: " + res.error;
+});
+$("disconnectBtn").addEventListener("click", () => api("/api/serial", {disconnect: true}));
+[0, 1, 2].forEach(n => $("t" + n).addEventListener("click", () => api("/api/serial/test", {level: n})));
+
+loadPorts(); poll(); loadEvents();
+setInterval(poll, 500); setInterval(loadEvents, 1500);
+</script>
+</body>
+</html>

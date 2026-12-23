@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedestrian Safety Cloud Dashboard</title>
+<style>
+  :root { --bg:#0f1419; --card:#1a2129; --line:#2b3540; --text:#e6edf3; --muted:#8b98a5;
+          --safe:#22c55e; --caution:#f5b800; --high:#ef4444; --accent:#3b82f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px;
+           padding:14px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);
+       margin:0 0 12px; }
+  .wrap { max-width:1400px; margin:0 auto; padding:16px 20px; display:flex;
+          flex-direction:column; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:16px; }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+  .sites { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px; }
+  .site { background:var(--bg); border:2px solid var(--line); border-radius:10px;
+          padding:12px; cursor:pointer; }
+  .site.sel { border-color:var(--accent); }
+  .site .top { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .site b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { color:var(--muted); font-size:12px; margin-top:6px; }
+  .pill { padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .pill.on { background:#14351f; color:var(--safe); }
+  .pill.off { background:#2b3540; color:var(--muted); }
+  .pill.l0 { background:#14351f; color:var(--safe); }
+  .pill.l1, .pill.c { background:#473a0a; color:var(--caution); }
+  .pill.l2, .pill.h { background:#4a1717; color:#ff8a8a; }
+  .video { position:relative; background:#000; border-radius:8px; overflow:hidden;
+           aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; }
+  .video img { width:100%; height:100%; object-fit:contain; display:none; }
+  .video .ph { position:absolute; color:var(--muted); text-align:center; padding:20px; }
+  .banner { margin-top:12px; padding:14px; border-radius:8px; text-align:center;
+            font-weight:700; font-size:20px; letter-spacing:.04em; background:#1f3a2a;
+            color:var(--safe); }
+  .banner.l1 { background:#473a0a; color:var(--caution); }
+  .banner.l2 { background:var(--high); color:#fff; animation:blink .5s infinite alternate; }
+  .banner.off { background:#2b3540; color:var(--muted); animation:none; }
+  @keyframes blink { to { opacity:.55; } }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .kpi { background:var(--bg); border-radius:8px; padding:10px; text-align:center; }
+  .kpi b { display:block; font-size:22px; } .kpi span { color:var(--muted); font-size:12px; }
+  .chart { display:flex; align-items:flex-end; gap:3px; height:140px; }
+  .col { flex:1; display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+  .col div { width:100%; } .col .hi { background:var(--high); } .col .ca { background:var(--caution); }
+  .labels { display:flex; gap:3px; color:var(--muted); font-size:11px; margin-top:4px; }
+  .labels span { flex:1; text-align:center; overflow:hidden; }
+  select, button { padding:7px 10px; border-radius:6px; border:1px solid var(--line);
+                   background:var(--bg); color:var(--text); font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .scroll { max-height:420px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; position:sticky; top:0; background:var(--card); }
+  a { color:var(--accent); } .note { color:var(--muted); font-size:12px; margin-top:8px; }
+  .empty { color:var(--muted); text-align:center; padding:24px; }
+  label.chk { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Predictive Collision Risk &amp; Pedestrian Safety – Cloud</h1>
+  <div class="bar" style="margin:0">
+    <span class="note" id="updated" style="margin:0"></span>
+    <label class="chk"><input type="checkbox" id="sound"> Sound on high risk</label>
+    <button id="logout">Log out</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>Sites</h2>
+    <div class="sites" id="sites"></div>
+    <div class="empty" id="noSites" style="display:none">
+      No device has connected yet. On the computer running the AI, start it with
+      <b>python app.py</b> after filling in <b>cloud.json</b>.
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2 id="viewTitle">Near-live view</h2>
+      <div class="video">
+        <img id="frame" alt="Latest frame from the site">
+        <div class="ph" id="ph">No picture available.</div>
+      </div>
+      <div class="banner off" id="banner">–</div>
+      <div id="sign" style="margin-top:8px;font-weight:700;text-align:center;min-height:24px"></div>
+      <div class="note">A new picture arrives every few seconds to save internet data.</div>
+    </div>
+    <div class="card">
+      <h2>Last 24 hours</h2>
+      <div class="kpis">
+        <div class="kpi"><b id="kHigh" style="color:var(--high)">0</b><span>High risk</span></div>
+        <div class="kpi"><b id="kCaution" style="color:var(--caution)">0</b><span>Caution</span></div>
+        <div class="kpi"><b id="kTotal">0</b><span>All-time events</span></div>
+        <div class="kpi"><b id="kOnline">0</b><span>Sites online</span></div>
+      </div>
+      <h2 style="margin-top:18px">Events per hour</h2>
+      <div class="chart" id="chart"></div>
+      <div class="labels" id="chartLabels"></div>
+      <div class="note"><span style="color:var(--high)">■</span> high risk
+        &nbsp;<span style="color:var(--caution)">■</span> caution</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Event log</h2>
+    <div class="bar">
+      <select id="siteSel"><option value="">All sites</option></select>
+      <select id="levelSel">
+        <option value="">All levels</option>
+        <option value="HIGH RISK">High risk</option>
+        <option value="CAUTION">Caution</option>
+      </select>
+      <a id="csv" href="/events.csv">Download CSV</a>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Time</th><th>Site</th><th>Location</th><th>Level</th>
+          <th>Objects</th><th>TTC</th><th>Photo</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script src="/assets/dashboard.js"></script>
+</body>
+</html>
